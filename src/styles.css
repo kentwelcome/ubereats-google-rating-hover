@@ -1,0 +1,34 @@
+#ue-google-rating-tooltip {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  z-index: 999999;
+  max-width: 260px;
+  background: rgba(20, 20, 20, 0.96);
+  color: #fff;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+  pointer-events: auto;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 120ms ease, transform 120ms ease;
+}
+
+#ue-google-rating-tooltip.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, calc(-100% - 4px));
+}
+
+#ue-google-rating-tooltip .ue-tooltip-text {
+  margin: 0;
+}
+
+#ue-google-rating-tooltip .ue-tooltip-link {
+  display: none;
+  margin-top: 6px;
+  color: #9ad0ff;
+  text-decoration: underline;
+}
