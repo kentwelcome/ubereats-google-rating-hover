@@ -4,6 +4,20 @@
   "version": "0.1.0",
   "description": "Shows Google Maps ratings for Uber Eats store cards on hover.",
   "permissions": ["storage"],
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
+  "action": {
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "48": "assets/icons/icon-48.png",
+      "128": "assets/icons/icon-128.png"
+    }
+  },
   "host_permissions": [
     "https://www.ubereats.com/*",
     "https://places.googleapis.com/*"
