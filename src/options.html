@@ -28,15 +28,19 @@
         margin-bottom: 8px;
         font-weight: 600;
       }
-      input {
+      input,
+      select {
         width: 100%;
         padding: 10px;
         border: 1px solid #d2d2d2;
         border-radius: 8px;
         font-size: 14px;
       }
+      .field {
+        margin-bottom: 16px;
+      }
       button {
-        margin-top: 14px;
+        margin-top: 4px;
         padding: 10px 14px;
         border: 0;
         border-radius: 8px;
@@ -63,16 +67,30 @@
   </head>
   <body>
     <main class="wrap">
-      <h1>Google Places API Key</h1>
-      <p>Enter your API key used for the Places API (New).</p>
+      <h1>Google Places API Settings</h1>
+      <p>Configure your API key and fetch behavior.</p>
 
-      <label for="apiKey">API Key</label>
-      <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off" />
+      <div class="field">
+        <label for="apiKey">API Key</label>
+        <input id="apiKey" type="password" placeholder="AIza..." autocomplete="off" />
+      </div>
+
+      <div class="field">
+        <label for="fetchMode">Fetch Mode</label>
+        <select id="fetchMode">
+          <option value="hover">Hover (fetch after short delay)</option>
+          <option value="click">Click in tooltip to fetch</option>
+        </select>
+      </div>
+
       <button id="saveBtn">Save</button>
       <div id="status"></div>
 
       <p class="hint">
         Required API endpoint: <code>places.googleapis.com/v1/places:searchText</code>
+      </p>
+      <p class="hint">
+        Cost tip: choose <code>Click in tooltip to fetch</code> to request ratings only when needed.
       </p>
     </main>
 

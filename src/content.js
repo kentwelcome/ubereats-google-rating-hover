@@ -4,17 +4,40 @@ const CARD_SELECTORS = [
   "a[href*='/store/']",
   "[data-testid='store-row']"
 ];
+const HOVER_FETCH_DELAY_MS = 220;
 
 const tooltip = createTooltip();
 const observer = new MutationObserver(() => bindStoreCards());
 let activeCard = null;
 let hideTimer = null;
+let fetchTimer = null;
+let requestToken = 0;
+let fetchMode = "hover";
+let pendingStoreMeta = null;
 
 tooltip.addEventListener("mouseenter", cancelHideTooltip);
 tooltip.addEventListener("mouseleave", onTooltipLeave);
 
+initSettings();
 bindStoreCards();
 observer.observe(document.documentElement, { childList: true, subtree: true });
+
+function initSettings() {
+  chrome.storage.sync.get(["fetchMode"], (result) => {
+    fetchMode = normalizeFetchMode(result?.fetchMode);
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync" || !changes.fetchMode) {
+      return;
+    }
+    fetchMode = normalizeFetchMode(changes.fetchMode.newValue);
+  });
+}
+
+function normalizeFetchMode(value) {
+  return value === "click" ? "click" : "hover";
+}
 
 function bindStoreCards() {
   for (const selector of CARD_SELECTORS) {
@@ -35,13 +58,8 @@ function bindCard(card) {
     return;
   }
 
-  const storeMeta = extractStoreMeta(rootCard);
-  if (!storeMeta.storeName) {
-    return;
-  }
-
   rootCard.setAttribute(PROCESSED_ATTR, "1");
-  rootCard.addEventListener("mouseenter", () => onHoverEnter(rootCard, storeMeta));
+  rootCard.addEventListener("mouseenter", () => onCardEnter(rootCard));
   rootCard.addEventListener("mouseleave", (event) => onHoverLeave(event, rootCard));
 }
 
@@ -98,16 +116,40 @@ function cleanText(text) {
   return (text || "").replace(/\s+/g, " ").trim();
 }
 
-async function onHoverEnter(card, storeMeta) {
+function onCardEnter(card) {
+  const storeMeta = extractStoreMeta(card);
   if (!storeMeta.storeName) {
     return;
   }
 
   activeCard = card;
+  pendingStoreMeta = storeMeta;
   cancelHideTooltip();
-  setTooltipState("loading");
+  cancelFetchTimer();
+  requestToken += 1;
+
+  if (fetchMode === "click") {
+    setTooltipState("prompt", "Click to fetch Google rating", "", storeMeta.storeName);
+    positionTooltip(card);
+    showTooltip();
+    return;
+  }
+
+  setTooltipState("loading", "", "", storeMeta.storeName);
   positionTooltip(card);
   showTooltip();
+
+  const token = requestToken;
+  fetchTimer = setTimeout(() => {
+    fetchTimer = null;
+    fetchRatingForCard(card, storeMeta, token);
+  }, HOVER_FETCH_DELAY_MS);
+}
+
+async function fetchRatingForCard(card, storeMeta, token) {
+  if (!activeCard || activeCard !== card || token !== requestToken) {
+    return;
+  }
 
   let response;
   try {
@@ -119,17 +161,43 @@ async function onHoverEnter(card, storeMeta) {
       }
     });
   } catch (_error) {
-    setTooltipState("error", "Google rating unavailable");
+    if (token !== requestToken) {
+      return;
+    }
+    setTooltipState("error", "Google rating unavailable", "", storeMeta.storeName);
+    return;
+  }
+
+  if (!activeCard || activeCard !== card || token !== requestToken) {
     return;
   }
 
   if (!response?.ok) {
-    setTooltipState("error", errorText(response?.error));
+    setTooltipState("error", errorText(response?.error), "", storeMeta.storeName);
     return;
   }
 
-  setTooltipState("success", formatRating(response.data), response.data.mapsUrl);
+  setTooltipState("success", formatRating(response.data), response.data.mapsUrl, storeMeta.storeName);
   positionTooltip(card);
+}
+
+function onFetchClick(event) {
+  if (fetchMode !== "click") {
+    return;
+  }
+
+  event.preventDefault();
+  event.stopPropagation();
+
+  if (!activeCard || !pendingStoreMeta) {
+    return;
+  }
+
+  requestToken += 1;
+  const token = requestToken;
+  setTooltipState("loading", "", "", pendingStoreMeta.storeName);
+  positionTooltip(activeCard);
+  fetchRatingForCard(activeCard, pendingStoreMeta, token);
 }
 
 function onHoverLeave(event, card) {
@@ -138,6 +206,7 @@ function onHoverLeave(event, card) {
     return;
   }
 
+  cancelFetchTimer();
   scheduleHideTooltip();
 }
 
@@ -147,6 +216,7 @@ function onTooltipLeave(event) {
     return;
   }
 
+  cancelFetchTimer();
   scheduleHideTooltip();
 }
 
@@ -176,27 +246,48 @@ function createTooltip() {
   const el = document.createElement("div");
   el.id = "ue-google-rating-tooltip";
   el.innerHTML = `
+    <div class="ue-tooltip-store"></div>
     <div class="ue-tooltip-text"></div>
+    <button type="button" class="ue-tooltip-fetch">Fetch Google Rating</button>
     <a class="ue-tooltip-link" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>
   `;
+
+  const fetchBtn = el.querySelector(".ue-tooltip-fetch");
+  if (fetchBtn) {
+    fetchBtn.addEventListener("click", onFetchClick);
+  }
+
   document.body.appendChild(el);
   return el;
 }
 
-function setTooltipState(state, text = "", mapsUrl = "") {
+function setTooltipState(state, text = "", mapsUrl = "", storeName = "") {
+  const storeEl = tooltip.querySelector(".ue-tooltip-store");
   const textEl = tooltip.querySelector(".ue-tooltip-text");
+  const fetchBtn = tooltip.querySelector(".ue-tooltip-fetch");
   const linkEl = tooltip.querySelector(".ue-tooltip-link");
-  if (!textEl || !linkEl) {
+  if (!storeEl || !textEl || !linkEl || !fetchBtn) {
     return;
   }
 
+  storeEl.textContent = storeName || "";
+
   if (state === "loading") {
     textEl.textContent = "Fetching Google rating...";
+    fetchBtn.style.display = "none";
+    linkEl.style.display = "none";
+    return;
+  }
+
+  if (state === "prompt") {
+    textEl.textContent = text;
+    fetchBtn.style.display = "inline-block";
     linkEl.style.display = "none";
     return;
   }
 
   textEl.textContent = text;
+  fetchBtn.style.display = "none";
   if (state === "success" && mapsUrl) {
     linkEl.href = mapsUrl;
     linkEl.style.display = "inline-block";
@@ -212,6 +303,7 @@ function showTooltip() {
 
 function hideTooltip() {
   activeCard = null;
+  pendingStoreMeta = null;
   tooltip.classList.remove("visible");
 }
 
@@ -226,6 +318,13 @@ function cancelHideTooltip() {
   if (hideTimer) {
     clearTimeout(hideTimer);
     hideTimer = null;
+  }
+}
+
+function cancelFetchTimer() {
+  if (fetchTimer) {
+    clearTimeout(fetchTimer);
+    fetchTimer = null;
   }
 }
 

@@ -26,6 +26,29 @@
   margin: 0;
 }
 
+#ue-google-rating-tooltip .ue-tooltip-store {
+  margin: 0 0 4px 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #f2f2f2;
+  max-width: 236px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#ue-google-rating-tooltip .ue-tooltip-fetch {
+  display: none;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #2b7cff;
+  color: #fff;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 #ue-google-rating-tooltip .ue-tooltip-link {
   display: none;
   margin-top: 6px;

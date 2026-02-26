@@ -6,11 +6,16 @@ Chrome extension that adds Google Maps rating info when hovering Uber Eats store
 
 - Runs on `https://www.ubereats.com/*`
 - Detects store cards in dynamic/infinite-scroll pages
-- On hover, fetches and displays:
+- On hover, shows tooltip and fetches rating from Places API
+- Displays:
   - Google rating (`★4.3` format)
   - Review count (`(1,245 reviews)` format)
   - Optional `Open in Google Maps` link
-- Caches successful lookups in memory for 24 hours per browser session
+- Cost control features:
+  - Hover debounce (short delay before API call)
+  - API call throttling in background worker
+  - Persistent local cache (`chrome.storage.local`) with 7-day TTL
+  - Optional click-to-fetch mode
 
 ## Setup
 
@@ -20,7 +25,8 @@ Chrome extension that adds Google Maps rating info when hovering Uber Eats store
 4. Select this folder:
    - `/Users/kent/GitHub/ubereats-google-review-ext`
 5. Open extension details and click **Extension options**
-6. Paste your Google Places API key and click **Save**
+6. Paste your Google Places API key
+7. Choose fetch mode (`Hover` or `Click in tooltip to fetch`) and click **Save**
 
 ## Google Cloud Requirements
 
@@ -33,8 +39,8 @@ You can restrict API key usage in Google Cloud Console.
 ## How it works
 
 - Content script extracts store name + nearby hint text from each Uber Eats listing card.
-- On hover, it sends `GET_PLACE_RATING` to the background service worker.
-- Background queries Places Text Search, ranks top candidates, and returns best match.
+- On hover (or click mode trigger), it sends `GET_PLACE_RATING` to the background service worker.
+- Background checks cache first, then queries Places Text Search if needed, ranks top candidates, and returns best match.
 
 ## Message Contract
 
@@ -77,4 +83,4 @@ Error response:
 
 - Targets listing cards only, not restaurant detail pages.
 - Card selectors rely on Uber Eats DOM patterns that may change.
-- Cache is in-memory only (resets when extension service worker unloads/reloads).
+- API key is still client-side in extension settings.

@@ -1,5 +1,12 @@
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 300;
+const API_MIN_INTERVAL_MS = 350;
+const CACHE_STORAGE_KEY = "placeRatingCache";
+const CACHE_VERSION = "v2-unicode-normalize";
+
 const ratingCache = new Map();
+let cacheLoaded = false;
+let nextAllowedApiTime = 0;
 
 chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   if (!message || message.type !== "GET_PLACE_RATING") {
@@ -25,16 +32,22 @@ async function handleGetPlaceRating(payload) {
     return { ok: false, error: "NO_KEY" };
   }
 
+  await loadCacheFromStorage();
+
   const queryText = buildQuery(storeName, areaHint);
   const cacheKey = normalize(queryText);
   const cached = ratingCache.get(cacheKey);
-  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+  if (isCacheFresh(cached)) {
     return cached.result;
   }
+
+  await waitForRateLimitWindow();
 
   const result = await fetchPlaceRating(googlePlacesApiKey, storeName, areaHint);
   if (result.ok) {
     ratingCache.set(cacheKey, { timestamp: Date.now(), result });
+    trimCacheIfNeeded();
+    await persistCacheToStorage();
   }
   return result;
 }
@@ -151,9 +164,82 @@ function tokenize(input) {
 
 function normalize(input) {
   return (input || "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9\s]/g, " ")
+    .toLocaleLowerCase()
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function isCacheFresh(entry) {
+  return !!entry && Date.now() - entry.timestamp < CACHE_TTL_MS;
+}
+
+async function waitForRateLimitWindow() {
+  const now = Date.now();
+  const waitMs = nextAllowedApiTime > now ? nextAllowedApiTime - now : 0;
+  nextAllowedApiTime = Math.max(nextAllowedApiTime, now) + API_MIN_INTERVAL_MS;
+  if (waitMs > 0) {
+    await delay(waitMs);
+  }
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function loadCacheFromStorage() {
+  if (cacheLoaded) {
+    return;
+  }
+
+  const stored = await chrome.storage.local.get([CACHE_STORAGE_KEY, "cacheVersion"]);
+  if (stored?.cacheVersion !== CACHE_VERSION) {
+    await chrome.storage.local.set({ [CACHE_STORAGE_KEY]: {}, cacheVersion: CACHE_VERSION });
+    cacheLoaded = true;
+    return;
+  }
+
+  const raw = stored?.[CACHE_STORAGE_KEY];
+  if (raw && typeof raw === "object") {
+    const now = Date.now();
+    for (const [key, value] of Object.entries(raw)) {
+      if (!value || typeof value !== "object") {
+        continue;
+      }
+
+      const timestamp = Number(value.timestamp);
+      const result = value.result;
+      if (!timestamp || now - timestamp >= CACHE_TTL_MS || !result?.ok) {
+        continue;
+      }
+
+      ratingCache.set(key, { timestamp, result });
+    }
+  }
+
+  trimCacheIfNeeded();
+  cacheLoaded = true;
+}
+
+function trimCacheIfNeeded() {
+  if (ratingCache.size <= MAX_CACHE_ENTRIES) {
+    return;
+  }
+
+  const sorted = [...ratingCache.entries()].sort((a, b) => b[1].timestamp - a[1].timestamp);
+  const trimmed = sorted.slice(0, MAX_CACHE_ENTRIES);
+  ratingCache.clear();
+  for (const [key, value] of trimmed) {
+    ratingCache.set(key, value);
+  }
+}
+
+async function persistCacheToStorage() {
+  const obj = {};
+  for (const [key, value] of ratingCache.entries()) {
+    obj[key] = value;
+  }
+
+  await chrome.storage.local.set({ [CACHE_STORAGE_KEY]: obj, cacheVersion: CACHE_VERSION });
 }
